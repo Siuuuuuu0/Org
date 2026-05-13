@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:15
+    container_name: org_api_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: orgdb
+    ports:
+      - "5439:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d orgdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    image: golang:1.23-alpine
+    container_name: org_api_migrate
+    depends_on:
+      db:
+        condition: service_healthy
+    working_dir: /app
+    volumes:
+      - .:/app
+    environment:
+      DB_DSN: postgres://postgres:postgres@db:5432/orgdb?sslmode=disable
+      GOSUMDB: off
+    command: >
+      sh -c "
+      go install github.com/pressly/goose/v3/cmd/goose@v3.20.0 &&
+      goose -dir migrations postgres \"$${DB_DSN}\" up
+      "
+
+  app:
+    build: .
+    container_name: org_api_app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_PORT: 8080
+      DB_DSN: postgres://postgres:postgres@db:5432/orgdb?sslmode=disable
+    ports:
+      - "8080:8080"
+
+volumes:
+  db_data:
